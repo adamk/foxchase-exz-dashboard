@@ -15,6 +15,9 @@
   <h1>Foxchase EXZ Dashboard</h1>
   <div class="sub">SPY call extrinsic-value z-score · Connect your Alpaca account · Foxchase-powered analysis</div>
   <div class="toolbar">
+    <label id="methodControl" style="display:none">Method
+      <select id="method"><option value="A">A · Opening ATM</option><option value="B">B · Original archive</option></select>
+    </label>
     <label>Date <input id="date" type="date"></label>
     <label>Cached session <select id="sessionPicker"><option value="">Loading…</option></select></label>
     <label>Regime <select id="regimeFilter"><option value="ALL">All</option><option>R1</option><option>R2</option><option>R3</option><option>R4</option><option>R5</option><option>R6</option></select></label>
@@ -25,7 +28,7 @@
     <label>Offset <input id="offset" type="number" min="-10" max="10" value="1" step="1"></label>
     <span class="load-control"><button id="load">Load session</button></span>
   </div>
-  <div class="note">Historical view is free and uses your own Alpaca data. Current-day and future sessions require paid live access.</div>
+  <div id="modeNote" class="note">Historical view is free and uses your own Alpaca data. Current-day and future sessions require paid live access.</div>
   <div id="historicalAvailability" class="note" aria-live="polite"></div>
   <div id="historicalOffsetAvailability" class="note" aria-live="polite"></div>
   <div class="toolbar" style="margin-top:10px">
@@ -45,6 +48,7 @@
 </main>
 <script src="config.js"></script>
 <script src="historical_offsets.js"></script>
-<script src="app.js?v=20261020-offset-availability"></script>
+<script src="historical_archive.js"></script>
+<script src="app.js?v=archive-methods"></script>
 </body>
 </html>

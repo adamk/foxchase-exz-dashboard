@@ -31,6 +31,10 @@ class StreamError(RuntimeError):
     """A stream diagnostic safe to include in dashboard status."""
 
 
+class StreamRejected(StreamError):
+    """Stop both feeds on a provider denial or failed handshake."""
+
+
 def _check_subscription(feed, message, requested):
     expected = requested.copy()
     if feed == "sip":
@@ -38,16 +42,17 @@ def _check_subscription(feed, message, requested):
         for channel in ("corrections", "cancelErrors"):
             if message.get(channel, []) != []:
                 expected[channel] = requested.get("trades", [])
-    if any(value for name, value in message.items() if name != "T" and name not in expected):
-        raise StreamError("unexpected subscription channel")
+    if "action" in message or any(value != [] for name, value in message.items()
+                                  if name != "T" and name not in expected):
+        raise StreamRejected("unexpected subscription channel")
     for channel, symbols in expected.items():
         if channel == "action":
             continue
         actual = message.get(channel)
         if not isinstance(actual, list) or not all(isinstance(s, str) for s in actual):
-            raise StreamError(f"invalid subscription acknowledgement for {channel}")
+            raise StreamRejected(f"invalid subscription acknowledgement for {channel}")
         if sorted(actual) != symbols:
-            raise StreamError(f"subscription mismatch for {channel}")
+            raise StreamRejected(f"subscription mismatch for {channel}")
 
 
 def _normalize_msgpack_event(event, timestamp_type):
@@ -115,8 +120,8 @@ class AlpacaLiveStream:
                         continue
                     if message.get("msg") == "authenticated":
                         return
-                raise StreamError("unexpected authentication acknowledgement")
-            raise StreamError("stream ended before authentication")
+                raise StreamRejected("unexpected authentication acknowledgement")
+            raise StreamRejected("stream ended before authentication")
 
         stage = "connection"
         try:
@@ -132,7 +137,7 @@ class AlpacaLiveStream:
                 await status("subscription_sent")
                 acknowledgement = await asyncio.wait_for(anext(messages), timeout=10)
                 if acknowledgement.get("T") != "subscription":
-                    raise StreamError("missing subscription acknowledgement")
+                    raise StreamRejected("missing subscription acknowledgement")
                 _check_subscription(feed, acknowledgement, requested)
                 await status("subscribed")
 
@@ -144,12 +149,20 @@ class AlpacaLiveStream:
                     result = self._message_handler(feed, message, received_timestamp())
                     if result is not None:
                         await result
-        except StreamError:
+        except StreamRejected:
+            raise
+        except StreamError as exc:
+            if stage in ("authentication", "subscription"):
+                raise StreamRejected(str(exc)) from None
             raise
         except asyncio.TimeoutError:
+            if stage in ("authentication", "subscription"):
+                raise StreamRejected(f"{stage} timed out") from None
             raise StreamError(f"{stage} timed out") from None
         except Exception:
             # Transport, parser and handler errors may contain provider payloads.
+            if stage in ("authentication", "subscription"):
+                raise StreamRejected(f"{stage} failed") from None
             raise StreamError(f"{stage} failed") from None
 
     async def _messages(self, socket):
@@ -167,7 +180,10 @@ class AlpacaLiveStream:
                 if message["T"] == "error":
                     code = message.get("code")
                     safe_code = code if type(code) is int and 100 <= code <= 999 else "unknown"
-                    raise StreamError(f"provider error {safe_code}")
+                    # A slow-client notice during streaming uses ordinary gap recovery.
+                    if safe_code == 407:
+                        raise StreamError("provider error 407")
+                    raise StreamRejected(f"provider error {safe_code}")
                 yield message
 
     @staticmethod

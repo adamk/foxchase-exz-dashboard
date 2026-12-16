@@ -11,7 +11,7 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
-from alpaca_live_stream import AlpacaLiveStream, StreamError
+from alpaca_live_stream import AlpacaLiveStream, StreamError, StreamRejected
 from live_stream_adapter import LiveBarAdapter, iso_time
 from zwap_client import _rvol_series
 
@@ -37,6 +37,7 @@ class LiveRuntime:
         self._transition_pending = False
         self._repairing = False
         self._generation_token = ""
+        self._rejected = threading.Event()
         self._last_error: str | None = None
         self._events: list[dict[str, Any]] = []
 
@@ -52,9 +53,13 @@ class LiveRuntime:
     def ensure(self, day: date, offset: int) -> None:
         offset = max(-10, min(10, int(offset)))
         with self._lifecycle:
+            if self._rejected.is_set():
+                raise RuntimeError("Stream rejected. Check access and restart the connector.")
             if self._thread is not None and self._thread.is_alive() and self._day == day and self._offset == offset:
                 return
             self._stop_locked()
+            if self._rejected.is_set():
+                raise RuntimeError("Stream rejected during shutdown")
             payload = self._payload_loader(day, offset)
             adapter = LiveBarAdapter(settle_seconds=self._settle_seconds)
             adapter.warm_start(payload, offset=offset)
@@ -95,6 +100,8 @@ class LiveRuntime:
         if thread is not None and thread.is_alive() and loop is not None and stop_event is not None:
             loop.call_soon_threadsafe(stop_event.set)
             thread.join(timeout=10)
+        if thread is not None and thread.is_alive():
+            raise RuntimeError("Previous stream is still stopping")
         self._thread = None
         self._loop = None
         self._stop_event = None
@@ -116,10 +123,16 @@ class LiveRuntime:
             asyncio.create_task(self._feed_loop("opra"), name="exz-live-opra"),
             asyncio.create_task(self._transition_loop(), name="exz-live-repair"),
         ]
-        await self._stop_event.wait()
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await self._stop_event.wait()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            with self._lock:
+                if self._adapter is not None:
+                    for feed in ("sip", "opra"):
+                        self._adapter.mark_connection(feed, False)
 
     def _credentials(self) -> tuple[str, str]:
         key = os.getenv("APCA_API_KEY_ID", "")
@@ -141,6 +154,15 @@ class LiveRuntime:
                     feed, symbols, self._now
                 )
                 raise RuntimeError("stream ended")
+            except StreamRejected as exc:
+                self._rejected.set()
+                self._stop_event.set()
+                with self._lock:
+                    if self._adapter is not None:
+                        self._adapter.mark_connection(feed, False)
+                    self._last_error = f"{feed}: {exc}"
+                self._record("rejected", feed=feed, error=str(exc))
+                return
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -163,6 +185,8 @@ class LiveRuntime:
                 self._adapter.handle(feed, message, received)
 
     async def _stream_status(self, feed: str, event: str, received: str) -> None:
+        if self._rejected.is_set():
+            return
         if event == "subscribed":
             with self._lock:
                 if self._adapter is not None:

@@ -147,6 +147,39 @@ class AlpacaStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(quote_result["conditions"], "A")
         self.assertEqual((quote_result["bid_exchange"], quote_result["ask_exchange"]), ("X", "Y"))
 
+    async def test_denial_closes_both_feeds_and_blocks_poll_restart(self):
+        for code in (401, 402, 406):
+            started = asyncio.Event()
+            closed = set()
+
+            class Peer(Socket):
+                async def __anext__(self):
+                    started.set()
+                    await asyncio.Future()
+
+                async def __aexit__(self, *args):
+                    closed.add("peer")
+
+            class Denied(Socket):
+                async def __anext__(self):
+                    await started.wait()
+                    return json.dumps([{"T": "error", "code": code}])
+
+                async def __aexit__(self, *args):
+                    closed.add("denied")
+
+            runtime = LiveRuntime(lambda *_: self.fail("unexpected reload"))
+            runtime._adapter = LiveBarAdapter()
+            runtime._adapter.warm_start(payload(), offset=0)
+            with patch.object(runtime, "_credentials", return_value=("test", "test")), \
+                 patch("websockets.connect", side_effect=[Peer([]), Denied([])]) as connect:
+                await asyncio.wait_for(runtime._run(), timeout=2)
+                self.assertEqual(connect.call_count, 2)
+                self.assertEqual(closed, {"peer", "denied"})
+                self.assertIn(str(code), runtime._last_error)
+                with self.assertRaisesRegex(RuntimeError, "Stream rejected"):
+                    runtime.ensure(BASE.date(), 0)
+
     async def test_rejected_frames_never_reach_market_handler(self):
         ack = acknowledgement("opra")
         cases = [

@@ -3,7 +3,7 @@
 This is the browser-facing portion of the Foxchase SPY extrinsic-value z-score
 study. The repository
 intentionally contains no EXZ calculation engine, thresholds, Alpaca
-credentials, or market-data downloader. The browser sends user-owned,
+credentials, or historical datasets. In local connector mode the browser sends user-owned,
 historical SPY bars to a rate-limited historical relay and renders the returned
 series. The relay forwards the request to the private calculation engine.
 
@@ -170,6 +170,7 @@ historical view. Live-session access is a separate permissioned service.
 ## Files and security
 
 - `index.html` and `app.js`: dashboard UI and chart rendering.
+- `historical_archive.js` reads and verifies precomputed snapshots.
 - `local_connector.py`, `live_runtime.py`, `live_stream_adapter.py`,
   `alpaca_live_stream.py`, and `zwap_client.py`: local, user-owned Alpaca
   adapter. Quote ticks never populate EXZ bars.
@@ -195,3 +196,50 @@ This display hint does not grant live access or change Whop entitlement checks.
 It contains no market observations, credentials or deployment configuration.
 
 Focused check: `node test_historical_offsets.cjs`.
+
+## Read-only historical archive
+
+The hosted historical dashboard opens Method A by default. It uses the
+opening ATM contract and prior regular-session warmup. Choose Method B
+to compare the original archive, including available premarket observations
+and historical strike choices. The date follows the selection. An unavailable
+session or offset stays unavailable. Neither method substitutes the other.
+
+For a compatible same-origin archive, set only this browser configuration
+in your local, untracked `config.js` on HTTPS or localhost. Replace the
+version placeholder with the exact Method A identifier from the publisher.
+
+```js
+window.ZWAP_CONFIG = {
+  archives: {
+    A: '/history-a',
+    B: '/history-v2',
+    versionA: '<publisher version>',
+    legacy: '/legacy' // optional root for older Method B snapshots
+  }
+};
+```
+
+The reader uses a version 2 catalog at each root's `index.json`, checks
+session manifests and snapshots against their SHA-256 references, and
+renders precomputed results. Use `?method=B&date=YYYY-MM-DD` for a dated
+comparison. Zoom with the wheel, drag to pan and double-click to reset.
+Archive mode skips connector calls, activation and live polling. No data or
+calculation service is included. Omit `archives` for the local connector.
+
+## Local stream errors
+
+A failed authentication or subscription handshake, changed subscription
+or explicit provider rejection (including 406) stops both feeds. Check the
+subscription and other active connections before restarting the connector.
+Transport interruptions and slow-client notices (407) after the handshake
+retain ordinary gap recovery.
+
+Run the offline transport and browser-adapter checks with pytest, the Python
+dependencies installed and Node.js 22 or later.
+
+```sh
+python3 -m pytest
+node test_historical_offsets.cjs
+node --test test_historical_archive.cjs
+```

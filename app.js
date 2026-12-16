@@ -229,11 +229,87 @@
   }
   function sessionRegime(s){return (s.regime==='UNKNOWN'&&cachedRegimes[s.date])||s.regime||'UNKNOWN'}
   function updateOffsetAvailability(){const el=$('historicalOffsetAvailability');if(!el)return;el.hidden=$('date').value===etDate();const session=sessions.find(s=>s.date===$('date').value);el.textContent=(window.FoxchaseHistoricalOffsets?.describe(session?.published_offsets)||'Published historical offset availability is not reported by this connector.');}
-  function renderSessions(){const filter=$('regimeFilter').value;const current=$('date').value;const visible=sessions.filter(s=>s.date<etDate()&&(!historicalOptionsStart||s.date>=historicalOptionsStart)&&(filter==='ALL'||sessionRegime(s)===filter));const picker=$('sessionPicker');const liveSelected=current===etDate();const placeholder=liveSelected?'Today (live — not cached)':'Select a cached session';picker.innerHTML=`<option value="">${placeholder}</option>`+visible.map(s=>`<option value="${s.date}">${s.date} · ${sessionRegime(s)}</option>`).join('');picker.value=visible.some(s=>s.date===current)?current:'';updateOffsetAvailability()}
+  const archiveMode=!!cfg.archives;
+  let archive, generation=0, historyRows=[], viewStart=0, viewEnd=0;
+  function clearArchive(){
+    generation++;
+    historyRows=[];
+    clearHistoricalResult();
+    $('load').disabled=false;
+    for(const id of ['price','z']) $(id).removeAttribute('aria-label');
+  }
+  function archivePicker(){
+    const filter=$('regimeFilter').value, picker=$('sessionPicker');
+    picker.replaceChildren(new Option('Select a session',''));
+    for(const entry of sessions){
+      if(filter==='ALL'||entry.regime===filter)
+        picker.add(new Option(entry.date+' · '+entry.regime,entry.date));
+    }
+    picker.value=$('date').value;
+    const entry=sessions.find(s=>s.date===$('date').value);
+    $('historicalOffsetAvailability').textContent=window.FoxchaseHistoricalOffsets.describe(entry?.offsets||[]);
+  }
+  function showHistoryView(){
+    renderedSeries=historyRows.slice(viewStart,viewEnd);
+    crosshairIndex=null;
+    redrawWithCrosshair();
+  }
+  async function loadArchive(){
+    clearArchive();
+    archivePicker();
+    const request=generation, date=$('date').value;
+    $('load').disabled=true;
+    status('Loading historical session…');
+    try{
+      const result=await archive.load(sessions.find(s=>s.date===date),$('offset').valueAsNumber);
+      if(request!==generation)return;
+      historyRows=result.series;
+      viewStart=0;
+      viewEnd=historyRows.length;
+      $('contract').textContent=result.option_symbol;
+      $('regime').textContent=result.regime;
+      $('exzSnapshotMeta').textContent='Historical event time '+etTime(historyRows.at(-1).timestamp)+' ET';
+      for(const id of ['price','z'])
+        $(id).setAttribute('aria-label',(id==='price'?'Call':'EXZ')+' chart, '+viewEnd+' observations');
+      showHistoryView();
+      status('Historical '+date+' · Method '+archive.method+' · Wheel to zoom, drag to pan, double-click to reset.');
+    }catch(error){
+      if(request===generation){clearArchive();status('Historical data unavailable. '+error.message)}
+    }finally{if(request===generation)$('load').disabled=false}
+  }
+  async function startArchive(){
+    const params=new URLSearchParams(location.search);
+    const method=params.get('method')==='B'?'B':'A';
+    $('methodControl').style.display='';
+    $('method').value=method;
+    $('method').onchange=()=>{
+      const query=new URLSearchParams({method:$('method').value,date:$('date').value});
+      location.assign(location.pathname+'?'+query);
+    };
+    document.querySelector('.sub').textContent='Historical SPY call archive';
+    $('modeNote').textContent='A uses prior regular hours for warmup. B includes available premarket observations and preserves historical strike choices.';
+    $('activate').closest('.toolbar').style.display='none';
+    $('offset').value=0;
+    $('offset').disabled=method==='A';
+    document.querySelectorAll('.strike-button').forEach(button=>button.disabled=method==='A');
+    $('offset').onchange=()=>{clearArchive();status('Press Load session to view the selected offset.')};
+    try{
+      archive=new HistoricalArchive(cfg.archives,method);
+      sessions=await archive.index();
+      const date=params.get('date')||sessions.at(-1)?.date;
+      if(!date)throw Error('Empty catalog');
+      $('date').value=date;
+      await loadArchive();
+    }catch(error){status('Historical catalog unavailable. '+error.message)}
+  }
+  function renderSessions(){
+    if(archiveMode)return archivePicker();
+    const filter=$('regimeFilter').value;const current=$('date').value;const visible=sessions.filter(s=>s.date<etDate()&&(!historicalOptionsStart||s.date>=historicalOptionsStart)&&(filter==='ALL'||sessionRegime(s)===filter));const picker=$('sessionPicker');const liveSelected=current===etDate();const placeholder=liveSelected?'Today (live — not cached)':'Select a cached session';picker.innerHTML=`<option value="">${placeholder}</option>`+visible.map(s=>`<option value="${s.date}">${s.date} · ${sessionRegime(s)}</option>`).join('');picker.value=visible.some(s=>s.date===current)?current:'';updateOffsetAvailability()}
   async function refreshSessions(){if(!sessionsUrl)return;try{const response=await fetch(sessionsUrl);const result=await response.json();if(response.ok&&Array.isArray(result.sessions)){updateHistoricalAvailability(result);sessions=result.sessions;renderSessions()}}catch(_) {}}
   async function heartbeat(){if(!cfg.presenceUrl)return;try{await fetch(cfg.presenceUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId})})}catch(_){}}
   async function activate(){const code=$('activationCode').value.trim();if(!code){status('Enter your Whop license key or complimentary activation code.');return}$('activate').disabled=true;status('Checking live access…');try{const response=await fetch(activationUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activation_code:code})});const result=await response.json();if(!response.ok)throw new Error(result.error||'activation failed');localStorage.setItem(liveTokenKey,result.access_token);localStorage.setItem(liveExpiryKey,String(Date.parse(result.expires_at)));if(result.license_expires_at)localStorage.setItem(liveLicenseExpiryKey,String(Date.parse(result.license_expires_at)));else localStorage.removeItem(liveLicenseExpiryKey);$('activationCode').value='';updateLiveStatus();status('Live access activated. Select today and press Load session.')}catch(e){status(`Activation error: ${e.message}`)}finally{$('activate').disabled=false}}
   async function load(options={}){
+    if(archiveMode)return loadArchive();
     if(loadInFlight)return;
     const date=$('date').value,offset=Number($('offset').value||1);
     if(!date){status('Choose a date first.');return}
@@ -325,7 +401,7 @@
     }finally{$('load').disabled=false;loadInFlight=false}
   }
   $('date').max=etDate();
-  $('date').addEventListener('change',()=>{$('offset').value=0;stopLiveRefresh();stopLiveQuote();renderSessions()});
+  $('date').addEventListener('change',()=>{$('offset').value=0;if(archiveMode){clearArchive();status('Press Load session.')}else{stopLiveRefresh();stopLiveQuote()}renderSessions()});
   ['price','z','rvol'].forEach(id=>{const canvas=$(id);canvas.addEventListener('pointermove',updateCrosshair);canvas.addEventListener('pointerleave',()=>{crosshairIndex=null;redrawWithCrosshair()})});
   $('regimeFilter').addEventListener('change',renderSessions);
   if($('zScale')){
@@ -334,7 +410,7 @@
   }
   $('sessionPicker').addEventListener('change',()=>{if($('sessionPicker').value){$('date').value=$('sessionPicker').value;$('offset').value=0;load()}});
   $('load').addEventListener('click',load);
-  $('activate').addEventListener('click',activate);
+  if(!archiveMode)$('activate').addEventListener('click',activate);
   document.querySelectorAll('.strike-button').forEach(button=>button.addEventListener('click',()=>{
     const next=button.dataset.offset!==undefined?Number(button.dataset.offset):Number($('offset').value||0)+Number(button.dataset.step||0);
     $('offset').value=Math.max(-10,Math.min(10,next));
@@ -352,5 +428,45 @@
   if('ResizeObserver' in window){const chartResizeObserver=new ResizeObserver(scheduleResizeRedraw);['price','z','rvol'].forEach(id=>chartResizeObserver.observe($(id)))}
   addEventListener('resize',scheduleResizeRedraw);
   if(window.visualViewport)window.visualViewport.addEventListener('resize',scheduleResizeRedraw);
+  if(archiveMode){
+    for(const id of ['price','z']){
+      const canvas=$(id);
+      let drag=null;
+      canvas.addEventListener('wheel',event=>{
+        if(!historyRows.length)return;
+        event.preventDefault();
+        const old=viewEnd-viewStart;
+        const count=Math.min(historyRows.length,Math.max(15,Math.round(old*(event.deltaY>0?1.25:0.8))));
+        const fraction=Math.max(0,Math.min(1,event.offsetX/canvas.clientWidth));
+        const anchor=viewStart+fraction*old;
+        viewStart=Math.max(0,Math.min(historyRows.length-count,Math.round(anchor-fraction*count)));
+        viewEnd=viewStart+count;
+        showHistoryView();
+      },{passive:false});
+      canvas.addEventListener('pointerdown',event=>{
+        if(!historyRows.length)return;
+        drag={x:event.clientX,start:viewStart,count:viewEnd-viewStart,request:generation};
+        canvas.setPointerCapture(event.pointerId);
+      });
+      canvas.addEventListener('pointermove',event=>{
+        if(!drag||drag.request!==generation)return;
+        const delta=Math.round((event.clientX-drag.x)/canvas.clientWidth*drag.count);
+        viewStart=Math.max(0,Math.min(historyRows.length-drag.count,drag.start-delta));
+        viewEnd=viewStart+drag.count;
+        showHistoryView();
+      });
+      for(const event of ['pointerup','pointercancel','lostpointercapture']){
+        canvas.addEventListener(event,()=>{drag=null});
+      }
+      canvas.addEventListener('dblclick',()=>{
+        if(!historyRows.length)return;
+        viewStart=0;
+        viewEnd=historyRows.length;
+        showHistoryView();
+      });
+    }
+    startArchive();
+    return;
+  }
   refreshSessions();heartbeat();updateLiveStatus();setInterval(heartbeat,30000);
 })();
