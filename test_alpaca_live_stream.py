@@ -185,7 +185,7 @@ class AlpacaStreamTests(unittest.IsolatedAsyncioTestCase):
         cases = [
             ([[AUTHENTICATED], [dict(ack, corrections=[SYMBOL])]], "unexpected subscription channel", False),
             ([[AUTHENTICATED], [dict(ack, cancelErrors=[SYMBOL])]], "unexpected subscription channel", False),
-            ([[{"T": "error", "code": 406, "msg": "untrusted-text"}]], "provider error 406", False),
+            ([[{"T": "error", "code": 406, "msg": "untrusted-text"}]], "provider error 406: connection limit reached", False),
             ([[AUTHENTICATED], [dict(ack, quotes=["WRONG"])]], "subscription mismatch", False),
             ([[AUTHENTICATED], [dict(ack, bars=["*"])]], "unexpected subscription channel", False),
             ([[AUTHENTICATED], [dict(ack, trades=[SYMBOL, SYMBOL])]], "subscription mismatch", False),

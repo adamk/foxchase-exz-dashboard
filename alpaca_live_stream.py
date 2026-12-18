@@ -183,6 +183,8 @@ class AlpacaLiveStream:
                     # A slow-client notice during streaming uses ordinary gap recovery.
                     if safe_code == 407:
                         raise StreamError("provider error 407")
+                    if safe_code == 406:
+                        raise StreamRejected("provider error 406: connection limit reached. Check active streams.")
                     raise StreamRejected(f"provider error {safe_code}")
                 yield message
 

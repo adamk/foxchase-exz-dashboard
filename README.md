@@ -7,17 +7,23 @@ credentials, or historical datasets. In local connector mode the browser sends u
 historical SPY bars to a rate-limited historical relay and renders the returned
 series. The relay forwards the request to the private calculation engine.
 
-## Requirements
+## Choose a data source
 
-- Python 3.10 or newer, plus `websockets` and `msgpack` for live SIP/OPRA.
-- Your own Alpaca market-data API credentials.
-- Alpaca Algo Trader Plus for archived historical option sessions. Alpaca's
-  free Basic plan is limited to recent data and is not sufficient for this
-  historical workflow.
-- For historical mode, no Foxchase token is required; the public historical
-  relay is rate-limited.
-- Live/current-day mode requires a separate paid entitlement and an authorized
-  connection to the private live calculation service.
+- **Read-only archive (recommended for historical review).** Configure a
+  compatible archive as described below. Method A is the default. Method B
+  preserves the legacy series for comparison. Viewing published snapshots
+  requires no Alpaca credentials or local connector.
+- **Local historical connector.** Use Python 3.10 or newer and your own
+  Alpaca market-data credentials. The historical calculation relay is
+  rate-limited and requires no Foxchase token. Basic restricts access to
+  the latest 15 minutes of historical data. Availability also depends on
+  the feed and contract. Full Basic-plan compatibility is unverified.
+- **Live connector.** Install `websockets` and `msgpack`. This mode requires
+  real-time SIP and OPRA access (included in Algo Trader Plus) and separate
+  authorization for the private calculation service. Live service availability
+  is unconfirmed. The public code alone cannot provide live EXZ.
+
+See [Alpaca market data plans](https://docs.alpaca.markets/us/docs/about-market-data-api).
 
 ## Install
 
@@ -104,20 +110,10 @@ remain local, and the EXZ calculation engine/formula is unchanged.
 
 ## Live/current-day access
 
-Live/current-day calculations are a separate paid Foxchase Trading service.
-Customers do not host or provide the calculation engine: the local connector
-still reads market data from the customer’s own Alpaca account, while the
-derived EXZ calculation is performed by Foxchase Trading’s private service.
-
-The public repository intentionally contains no live endpoint, activation
-token, or private-service credentials. After purchasing live access, use the
-Whop software license key associated with your EXZ Live Dashboard membership
-in the dashboard’s **Whop license key or activation code** field. Existing
-Foxchase Trading members who receive complimentary access may instead use a
-one-time activation code issued by Foxchase Trading. The dashboard exchanges
-the key or code for a short-lived entitlement token and then uses the private
-Foxchase service for same-day calculations. Do not add private live
-configuration or tokens to this public repository.
+For authorized installations, enter an existing activation code in the
+dashboard. The connector reads your Alpaca market data and the private
+service computes EXZ. Keep credentials, activation codes and tokens out of
+source control.
 
 After the current-day session is loaded, SIP/OPRA events update a private
 incremental calculation session. The dashboard requests a stabilized EXZ
@@ -192,7 +188,7 @@ Missing or invalid metadata is labeled “not reported”; it never means every
 contract is available. Empty metadata means no published offsets. Loading a
 selection still follows the existing connector and calculation validation.
 
-This display hint does not grant live access or change Whop entitlement checks.
+This display hint does not grant live access or change live entitlement checks.
 It contains no market observations, credentials or deployment configuration.
 
 Focused check: `node test_historical_offsets.cjs`.
@@ -228,6 +224,10 @@ Archive mode skips connector calls, activation and live polling. No data or
 calculation service is included. Omit `archives` for the local connector.
 
 ## Local stream errors
+
+HTTP 403 during historical initialization means the request was denied.
+Check feed permissions and the requested time range. A streaming error 406
+means the connection limit was reached.
 
 A failed authentication or subscription handshake, changed subscription
 or explicit provider rejection (including 406) stops both feeds. Check the

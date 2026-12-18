@@ -28,11 +28,11 @@
     <label>Offset <input id="offset" type="number" min="-10" max="10" value="1" step="1"></label>
     <span class="load-control"><button id="load">Load session</button></span>
   </div>
-  <div id="modeNote" class="note">Historical view is free and uses your own Alpaca data. Current-day and future sessions require paid live access.</div>
+  <div id="modeNote" class="note">Local history uses your Alpaca data. Live mode requires separate authorization.</div>
   <div id="historicalAvailability" class="note" aria-live="polite"></div>
   <div id="historicalOffsetAvailability" class="note" aria-live="polite"></div>
   <div class="toolbar" style="margin-top:10px">
-    <label>Whop license key or activation code <input id="activationCode" type="password" autocomplete="off" placeholder="Whop license key or activation code"></label>
+    <label>Activation code <input id="activationCode" type="password" autocomplete="off" placeholder="Activation code"></label>
     <button id="activate" type="button">Activate live access</button>
     <span id="liveStatus" class="note" style="margin:0">Not activated</span>
   </div>

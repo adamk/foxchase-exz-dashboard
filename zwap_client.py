@@ -180,8 +180,13 @@ def _get(path: str, params: dict) -> dict:
         with urlopen(request, timeout=30) as response:
             return json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:240]
-        raise RuntimeError(f"Alpaca request failed ({exc.code}): {detail}") from exc
+        exc.close()
+        hint = {
+            401: "Check your Alpaca credentials.",
+            403: "Check feed permissions and the requested time range.",
+            429: "Request limit reached. Wait before trying again.",
+        }.get(exc.code, "Check the market data request and provider status.")
+        raise RuntimeError(f"Alpaca request failed (HTTP {exc.code}). {hint}") from None
     except URLError as exc:
         raise RuntimeError(f"Alpaca request failed: {exc.reason}") from exc
 
