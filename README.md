@@ -196,7 +196,8 @@ Focused check: `node test_historical_offsets.cjs`.
 ## Read-only historical archive
 
 The hosted historical dashboard opens Method A by default. It uses the
-opening ATM contract and prior regular-session warmup. Choose Method B
+opening ATM strike as offset zero and prior regular-session warmup. Select
+a published offset from -4 to +4 to view its own contract. Choose Method B
 to compare the original archive, including available premarket observations
 and historical strike choices. The date follows the selection. An unavailable
 session or offset stays unavailable. Neither method substitutes the other.

@@ -42,7 +42,7 @@ class HistoricalArchive {
   }
 
   async load(entry, offset) {
-    if (!entry?.offsets.includes(offset) || (this.method === 'A' && offset !== 0))
+    if (!entry?.offsets.includes(offset) || (this.method === 'A' && (!Number.isInteger(offset) || Math.abs(offset)>4)))
       throw Error('Session or offset unavailable for method ' + this.method);
     const {date, manifest} = entry;
     const session = await this.read(this.root+'/manifests/'+manifest.file, 131072, manifest.sha256);
@@ -59,6 +59,13 @@ class HistoricalArchive {
     const {schema, mode, metadata, result} = await this.read(root+'/'+ref.file, 2097152, ref.sha256);
     if (this.method === 'A' ? metadata.method !== this.version :
         (metadata.method && metadata.method === this.version)) throw Error('Method mismatch');
+    if (this.method === 'A' && offset !== 0) {
+      const strike = ref.strike;
+      const symbol = 'SPY'+date.slice(2).replaceAll('-', '')+'C'+String(strike*1000).padStart(8,'0');
+      if (!Number.isInteger(strike) || metadata.opening_atm !== strike-offset ||
+          result.option_strike !== strike || result.option_symbol !== symbol)
+        throw Error('Opening strike mismatch');
+    }
     if (schema !== 1 || mode !== 'historical-reconstruction' || metadata.offset !== offset ||
         result.session_date !== date || !ref.symbol || result.option_symbol !== ref.symbol ||
         !Array.isArray(result.series) || !result.series.length || result.series.length !== ref.rows)

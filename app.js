@@ -290,8 +290,9 @@
     $('modeNote').textContent='A uses prior regular hours for warmup. B includes available premarket observations and preserves historical strike choices.';
     $('activate').closest('.toolbar').style.display='none';
     $('offset').value=0;
-    $('offset').disabled=method==='A';
-    document.querySelectorAll('.strike-button').forEach(button=>button.disabled=method==='A');
+    const limit=method==='A'?4:10;
+    $('offset').min=-limit;
+    $('offset').max=limit;
     $('offset').onchange=()=>{clearArchive();status('Press Load session to view the selected offset.')};
     try{
       archive=new HistoricalArchive(cfg.archives,method);
@@ -413,7 +414,7 @@
   if(!archiveMode)$('activate').addEventListener('click',activate);
   document.querySelectorAll('.strike-button').forEach(button=>button.addEventListener('click',()=>{
     const next=button.dataset.offset!==undefined?Number(button.dataset.offset):Number($('offset').value||0)+Number(button.dataset.step||0);
-    $('offset').value=Math.max(-10,Math.min(10,next));
+    $('offset').value=Math.max(Number($('offset').min),Math.min(Number($('offset').max),next));
     if($('date').value) load();
   }));
   let resizeFrame=null,lastRenderSize='';
