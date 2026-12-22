@@ -230,6 +230,7 @@
   function sessionRegime(s){return (s.regime==='UNKNOWN'&&cachedRegimes[s.date])||s.regime||'UNKNOWN'}
   function updateOffsetAvailability(){const el=$('historicalOffsetAvailability');if(!el)return;el.hidden=$('date').value===etDate();const session=sessions.find(s=>s.date===$('date').value);el.textContent=(window.FoxchaseHistoricalOffsets?.describe(session?.published_offsets)||'Published historical offset availability is not reported by this connector.');}
   const archiveMode=!!cfg.archives;
+  const liveEnabled=!archiveMode && cfg.enableLive===true;
   let archive, generation=0, historyRows=[], viewStart=0, viewEnd=0;
   function clearArchive(){
     generation++;
@@ -288,7 +289,6 @@
     };
     document.querySelector('.sub').textContent='Historical SPY call archive';
     $('modeNote').textContent='A uses prior regular hours for warmup. B includes available premarket observations and preserves historical strike choices.';
-    $('activate').closest('.toolbar').style.display='none';
     $('offset').value=0;
     const limit=method==='A'?4:10;
     $('offset').min=-limit;
@@ -305,7 +305,7 @@
   }
   function renderSessions(){
     if(archiveMode)return archivePicker();
-    const filter=$('regimeFilter').value;const current=$('date').value;const visible=sessions.filter(s=>s.date<etDate()&&(!historicalOptionsStart||s.date>=historicalOptionsStart)&&(filter==='ALL'||sessionRegime(s)===filter));const picker=$('sessionPicker');const liveSelected=current===etDate();const placeholder=liveSelected?'Today (live — not cached)':'Select a cached session';picker.innerHTML=`<option value="">${placeholder}</option>`+visible.map(s=>`<option value="${s.date}">${s.date} · ${sessionRegime(s)}</option>`).join('');picker.value=visible.some(s=>s.date===current)?current:'';updateOffsetAvailability()}
+    const filter=$('regimeFilter').value;const current=$('date').value;const visible=sessions.filter(s=>s.date<etDate()&&(!historicalOptionsStart||s.date>=historicalOptionsStart)&&(filter==='ALL'||sessionRegime(s)===filter));const picker=$('sessionPicker');const liveSelected=liveEnabled&&current===etDate();const placeholder=liveSelected?'Today (live — not cached)':'Select a cached session';picker.innerHTML=`<option value="">${placeholder}</option>`+visible.map(s=>`<option value="${s.date}">${s.date} · ${sessionRegime(s)}</option>`).join('');picker.value=visible.some(s=>s.date===current)?current:'';updateOffsetAvailability()}
   async function refreshSessions(){if(!sessionsUrl)return;try{const response=await fetch(sessionsUrl);const result=await response.json();if(response.ok&&Array.isArray(result.sessions)){updateHistoricalAvailability(result);sessions=result.sessions;renderSessions()}}catch(_) {}}
   async function heartbeat(){if(!cfg.presenceUrl)return;try{await fetch(cfg.presenceUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId})})}catch(_){}}
   async function activate(){const code=$('activationCode').value.trim();if(!code){status('Enter your activation code.');return}$('activate').disabled=true;status('Checking live access…');try{const response=await fetch(activationUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activation_code:code})});const result=await response.json();if(!response.ok)throw new Error(result.error||'activation failed');localStorage.setItem(liveTokenKey,result.access_token);localStorage.setItem(liveExpiryKey,String(Date.parse(result.expires_at)));if(result.license_expires_at)localStorage.setItem(liveLicenseExpiryKey,String(Date.parse(result.license_expires_at)));else localStorage.removeItem(liveLicenseExpiryKey);$('activationCode').value='';updateLiveStatus();status('Live access activated. Select today and press Load session.')}catch(e){status(`Activation error: ${e.message}`)}finally{$('activate').disabled=false}}
@@ -314,14 +314,21 @@
     if(loadInFlight)return;
     const date=$('date').value,offset=Number($('offset').value||1);
     if(!date){status('Choose a date first.');return}
-    const isLiveDate=date===etDate();updateOffsetAvailability();
+    const today=etDate();
+    if(!liveEnabled && date>=today){
+      clearHistoricalResult();
+      status('Choose a trading day before today (Eastern time).');
+      return;
+    }
+    const isLiveDate=date===today;
+    updateOffsetAvailability();
     // Keep the live rVol panel mounted while an automatic refresh is in
     // flight. Hiding it here and unhiding it after every fetch caused the
     // page to jump vertically every 30 seconds, which looked like a reload.
     // Historical sessions never show rVol, so hide it only when changing to
     // that mode.
     if(!isLiveDate){$('rvolSection').hidden=true;renderedRvol=[];$('exzSnapshotMeta').textContent='Historical session';stopLiveQuote();}
-    if(date>etDate()){stopLiveRefresh();status('Live access is limited to the current trading day.');return}
+    if(date>today){stopLiveRefresh();status('Live access is limited to the current trading day.');return}
     if(!isLiveDate&&historicalOptionsStart&&date<historicalOptionsStart){clearHistoricalResult();status(`Historical options data is unavailable for this date. Earliest verified Alpaca coverage: ${historicalOptionsStart}.`);return}
     const token=isLiveDate?liveToken():'';
     if(isLiveDate&&!token){stopLiveRefresh();status('Current-day access requires an active EXZ Live entitlement from Foxchase Trading.');return}
@@ -375,7 +382,9 @@
       const signature=JSON.stringify({contract:result.option_symbol||'',series:visualSeries,rvol:isLiveDate?rvolSeries:[]});
       const visualDataChanged=signature!==renderedDataSignature;
       $('latest').textContent=z.length?fmt(z[z.length-1].ex_z):'—';
-      $('exzSnapshotMeta').textContent=`EXZ snapshot: ${etTime(snapshotTimestamp||Date.now())} ET`;
+      $('exzSnapshotMeta').textContent=isLiveDate
+        ? `EXZ snapshot: ${etTime(snapshotTimestamp||Date.now())} ET`
+        : `Historical session · ${date}`;
       if(visualDataChanged){
         renderedDataSignature=signature;
         renderedSeries=visualSeries;
@@ -401,7 +410,10 @@
       status(`Error: ${e.message}`)
     }finally{$('load').disabled=false;loadInFlight=false}
   }
-  $('date').max=etDate();
+  // Subtract one calendar day from the Eastern date, independent of local time and DST.
+  const todayET=etDate();
+  $('date').max=liveEnabled||archiveMode ? todayET
+    : new Date(Date.parse(todayET)-86400000).toISOString().slice(0,10);
   $('date').addEventListener('change',()=>{$('offset').value=0;if(archiveMode){clearArchive();status('Press Load session.')}else{stopLiveRefresh();stopLiveQuote()}renderSessions()});
   ['price','z','rvol'].forEach(id=>{const canvas=$(id);canvas.addEventListener('pointermove',updateCrosshair);canvas.addEventListener('pointerleave',()=>{crosshairIndex=null;redrawWithCrosshair()})});
   $('regimeFilter').addEventListener('change',renderSessions);
@@ -411,7 +423,13 @@
   }
   $('sessionPicker').addEventListener('change',()=>{if($('sessionPicker').value){$('date').value=$('sessionPicker').value;$('offset').value=0;load()}});
   $('load').addEventListener('click',load);
-  if(!archiveMode)$('activate').addEventListener('click',activate);
+  if(liveEnabled){
+    $('liveControls').hidden=false;
+    document.querySelector('.sub').textContent='SPY call extrinsic-value z-scores';
+    $('modeNote').textContent='Choose a past session for history or today for authorized live access.';
+    $('activate').addEventListener('click',activate);
+    updateLiveStatus();
+  }
   document.querySelectorAll('.strike-button').forEach(button=>button.addEventListener('click',()=>{
     const next=button.dataset.offset!==undefined?Number(button.dataset.offset):Number($('offset').value||0)+Number(button.dataset.step||0);
     $('offset').value=Math.max(Number($('offset').min),Math.min(Number($('offset').max),next));
@@ -469,5 +487,5 @@
     startArchive();
     return;
   }
-  refreshSessions();heartbeat();updateLiveStatus();setInterval(heartbeat,30000);
+  refreshSessions();heartbeat();setInterval(heartbeat,30000);
 })();

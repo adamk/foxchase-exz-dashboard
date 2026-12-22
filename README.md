@@ -1,11 +1,14 @@
 # Foxchase EXZ web dashboard
 
-This is the browser-facing portion of the Foxchase SPY extrinsic-value z-score
-study. The repository
-intentionally contains no EXZ calculation engine, thresholds, Alpaca
-credentials, or historical datasets. In local connector mode the browser sends user-owned,
-historical SPY bars to a rate-limited historical relay and renders the returned
-series. The relay forwards the request to the private calculation engine.
+Review historical SPY call extrinsic-value z-scores by session, strike offset
+and market regime. The dashboard opens in historical mode by default.
+No Foxchase subscription or activation code is required for historical use.
+
+**New EXZ Live subscriptions have been discontinued.** The code retains an
+[optional live connector](#livecurrent-day-access) for existing authorized setups.
+
+This repository contains the dashboard and data connectors. The calculation
+engine and thresholds remain private. Historical datasets are not bundled.
 
 ## Choose a data source
 
@@ -18,20 +21,15 @@ series. The relay forwards the request to the private calculation engine.
   rate-limited and requires no Foxchase token. Basic restricts access to
   the latest 15 minutes of historical data. Availability also depends on
   the feed and contract. Full Basic-plan compatibility is unverified.
-- **Live connector.** Install `websockets` and `msgpack`. This mode requires
-  real-time SIP and OPRA access (included in Algo Trader Plus) and separate
-  authorization for the private calculation service. Live service availability
-  is unconfirmed. The public code alone cannot provide live EXZ.
 
 See [Alpaca market data plans](https://docs.alpaca.markets/us/docs/about-market-data-api).
 
-## Install
+## Install the local historical connector
 
 ```bash
 git clone https://github.com/adamk/foxchase-exz-dashboard.git
 cd foxchase-exz-dashboard
 python3 --version
-python3 -m pip install websockets msgpack
 cp config.example.js config.js
 ```
 
@@ -110,10 +108,15 @@ remain local, and the EXZ calculation engine/formula is unchanged.
 
 ## Live/current-day access
 
-For authorized installations, enter an existing activation code in the
-dashboard. The connector reads your Alpaca market data and the private
-service computes EXZ. Keep credentials, activation codes and tokens out of
-source control.
+Live controls are hidden by default, including after an upgrade with a
+previously saved token. If you already have authorization and real-time
+SIP and OPRA data access, install `websockets` and `msgpack`. In your
+untracked `config.js`, set `enableLive: true` inside `window.ZWAP_CONFIG`,
+reload the dashboard and use your existing activation code if prompted.
+
+This setting only enables the interface. The server still checks access.
+Archive mode always skips live access. Keep credentials, codes and tokens
+out of source control.
 
 After the current-day session is loaded, SIP/OPRA events update a private
 incremental calculation session. The dashboard requests a stabilized EXZ
@@ -152,7 +155,7 @@ python3 local_connector.py
 In a second terminal, serve the dashboard:
 
 ```bash
-python3 -m http.server 8791
+python3 -m http.server 8791 --bind 127.0.0.1
 ```
 
 Open [http://127.0.0.1:8791/](http://127.0.0.1:8791/) in your browser. Choose a
@@ -160,8 +163,7 @@ completed trading date, select ATM or a strike offset, and press **Load
 session**. The first request downloads and caches the selected session locally;
 later views of the same date and strike are faster.
 
-The dashboard deliberately blocks the current day and future dates in the
-historical view. Live-session access is a separate permissioned service.
+The local historical view accepts dates before today in Eastern time.
 
 ## Files and security
 
@@ -237,10 +239,10 @@ Transport interruptions and slow-client notices (407) after the handshake
 retain ordinary gap recovery.
 
 Run the offline transport and browser-adapter checks with pytest, the Python
-dependencies installed and Node.js 22 or later.
+dependencies (`websockets` and `msgpack`) installed and Node.js 22 or later.
 
 ```sh
 python3 -m pytest
 node test_historical_offsets.cjs
-node --test test_historical_archive.cjs
+node --test test_historical_archive.cjs test_dashboard_modes.cjs
 ```

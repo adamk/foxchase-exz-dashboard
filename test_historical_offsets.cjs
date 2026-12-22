@@ -6,5 +6,5 @@ const a=[-10,10];describe(a);assert.deepStrictEqual(a,[-10,10]);
 const fs=require('fs'),src=fs.readFileSync('app.js','utf8'),html=fs.readFileSync('index.html','utf8');
 assert(html.includes('min="-10" max="10"'));
 for(const id of ['activationCode','activate','liveStatus'])assert(html.includes('id="'+id+'"'));
-assert(src.includes("if(isLiveDate&&!token){stopLiveRefresh();status('Current-day access requires an active EXZ Live entitlement from Foxchase Trading.');return}"));
-console.log('Offset metadata positive/negative cases, immutable input, selector and licensing guards PASS');
+assert.match(html, /id="liveControls"[^>]* hidden/);
+console.log('Offset metadata positive/negative cases, immutable input, selector and hidden live controls PASS');

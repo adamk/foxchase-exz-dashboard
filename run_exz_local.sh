@@ -103,10 +103,6 @@ if [[ ! -f config.js ]]; then
   exit 1
 fi
 
-if ! "$PYTHON_BIN" -c 'import websockets, msgpack' >/dev/null 2>&1; then
-  print -u2 "Warning: EXZ Live requires websockets and msgpack; historical mode remains available."
-fi
-
 if curl -fsS "http://127.0.0.1:${WEB_PORT}/" >/dev/null 2>&1 \
    && curl -fsS "http://127.0.0.1:${CONNECTOR_PORT}/healthz" >/dev/null 2>&1; then
   print "Foxchase EXZ is already running at http://127.0.0.1:${WEB_PORT}/"
