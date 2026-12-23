@@ -4,9 +4,9 @@ Review historical SPY call extrinsic-value z-scores by session, strike offset
 and market regime. The dashboard opens in historical mode by default.
 No Foxchase subscription or activation code is required for historical use.
 
-![Foxchase EXZ dashboard showing SPY call candlesticks above the intraday extrinsic-value z-score](docs/dashboard.png)
+![Foxchase EXZ dashboard showing SPY call candlesticks above an opening z-score curve rising steeply and then flattening near zero](docs/dashboard.png)
 
-*Historical view with simulated data.*
+*Simulated example inspired by the September 14, 2026 opening. The z-score rises rapidly from below −6, then flattens near zero.*
 
 **New EXZ Live subscriptions have been discontinued.** The code retains an
 [optional live connector](#livecurrent-day-access) for existing authorized setups.
